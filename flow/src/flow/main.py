@@ -1,52 +1,63 @@
 #!/usr/bin/env python
 from random import randint
-
 from pydantic import BaseModel
-
 from crewai.flow import Flow, listen, start
+from openai import OpenAI
+from pydub import AudioSegment
+from pydub.utils import make_chunks
+from pathlib import Path
 
-from flow.crews.poem_crew.poem_crew import PoemCrew
+from dotenv import load_dotenv
+
+load_dotenv()
+client = OpenAI()
 
 
-class PoemState(BaseModel):
-    sentence_count: int = 1
-    poem: str = ""
+class MeetingMinState(BaseModel):
+    transcript: str = ""
+    meeting_mins: str = ""
 
 
-class PoemFlow(Flow[PoemState]):
+class MeetingMinFlow(Flow[MeetingMinState]):
 
     @start()
-    def generate_sentence_count(self):
-        print("Generating sentence count")
-        self.state.sentence_count = randint(1, 5)
+    def transcribe_meaning(self):
+        print("Generating Transcript")
+        SCRIPT_DIR = Path(__file__).parent
+        audio_path = str(SCRIPT_DIR / "EarningsCall.wav")
 
-    @listen(generate_sentence_count)
-    def generate_poem(self):
-        print("Generating poem")
-        result = (
-            PoemCrew()
-            .crew()
-            .kickoff(inputs={"sentence_count": self.state.sentence_count})
-        )
+        audio = AudioSegment.from_file(audio_path, format='wav')
 
-        print("Poem generated", result.raw)
-        self.state.poem = result.raw
+        chunk_length_ms = 60000
+        chunks = make_chunks(audio,chunk_length_ms)
 
-    @listen(generate_poem)
-    def save_poem(self):
-        print("Saving poem")
-        with open("poem.txt", "w") as f:
-            f.write(self.state.poem)
+        full_transcription = ""
+
+        for i, chunk in enumerate(chunks):
+            print(f"Transcribing chunk {i+1}/{len(chunks)}")
+            chunk_path = f"chunk{i}.wav"
+            chunk.export(chunk_path, format="wav")
+        
+        
+            with open(chunk_path, "rb") as audio_file:
+
+
+                transcription = client.audio.transcriptions.create(
+                    model="gpt-4o-transcribe", 
+                    file=audio_file
+                )
+                full_transcription += transcription.text + ""
+
+
+        self.state.transcript = full_transcription
+
+
 
 
 def kickoff():
-    poem_flow = PoemFlow()
-    poem_flow.kickoff()
+    MeetingFlow = MeetingMinFlow()
+    MeetingFlow.kickoff()
 
-
-def plot():
-    poem_flow = PoemFlow()
-    poem_flow.plot()
 
 
 if __name__ == "__main__":
